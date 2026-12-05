@@ -1,66 +1,99 @@
-/* CVN-MkvDrama native Nuvio provider.
- * The v3.1 scraper stays on the existing staging API. The API performs TMDB
- * matching, season/episode selection, host resolution and playable checks.
+/* Mkvdrama — Nuvio plugin provider.
+ *
+ * This is a Nuvio *plugin*, not a Stremio addon. It runs on your
+ * device inside Nuvio (QuickJS/Hermes), and it does NOT scrape
+ * mkvdrama.net itself — the AES handshake, ouo.io resolving and
+ * Cloudflare handling all stay on your hosted server.
+ *
+ * It calls your hosted Mkvdrama addon (the Stremio-protocol server
+ * in nuvio-addon/) and maps its /stream/... results to Nuvio
+ * stream objects:
+ *   GET {addonUrl}/stream/movie/tmdb:1010581.json
+ *   GET {addonUrl}/stream/series/tmdb:1396:1:1.json
+ *
+ * Set the addon URL in the provider settings. Default is the Fly.io
+ * example from DEPLOY.md — change it to your real deployed URL.
+ *
+ * Hermes-safe: Promise chains only, no async/await, no Node modules.
+ * `fetch` and `console` are provided by Nuvio. Tested with Node 24.
  */
-var API_BASE = "https://mkvdrama-v3-staging.fly.dev";
-var PROVIDER_NAME = "CVN-MkvDrama";
-var DEFAULT_QUALITIES = "2160p,1080p,720p,480p";
 
-function isHttpUrl(value) {
-  return typeof value === "string" && /^https?:\/\//i.test(value);
+var DEFAULT_ADDON_URL = "https://mkvdrama-addon.fly.dev";
+
+function getAddonUrl() {
+  var settings = (typeof globalThis !== "undefined" && globalThis.SCRAPER_SETTINGS) || {};
+  var url = settings.addonUrl || settings.scraperUrl || DEFAULT_ADDON_URL;
+  return String(url).replace(/\/+$/, "");
 }
 
-function isKnownShortener(value) {
-  try {
-    var host = new URL(value).hostname.toLowerCase().replace(/^www\./, "");
-    return host === "ouo.io" || host === "exe.io" || host === "exeygo.com" ||
-      host === "cutw.in" || host === "oii.la";
-  } catch (_) {
-    return true;
-  }
+function qualityFrom(text) {
+  var m = String(text || "").match(/(2160p|1080p|720p|480p|4K)/i);
+  return m ? m[1] : "1080p";
+}
+
+function sizeFrom(title) {
+  var m = String(title || "").match(/\[([^\]\n]{1,20})\]/);
+  return m ? m[1] : undefined;
+}
+
+function mapStream(s) {
+  var out = {
+    name: s.name || "Mkvdrama",
+    title: s.title || s.name || "Mkvdrama",
+    url: s.url,
+    quality: qualityFrom((s.name || "") + " " + (s.title || ""))
+  };
+  var size = sizeFrom(s.title);
+  if (size) out.size = size;
+  // Embed streams (Vidy / Vidly) open in a browser/external player.
+  if (s.externalUrl && s.externalUrl !== s.url) out.externalUrl = s.externalUrl;
+  if (s.headers) out.headers = s.headers;
+  return out;
 }
 
 function getStreams(tmdbId, mediaType, season, episode) {
-  if (!tmdbId) return Promise.resolve([]);
-  var type = mediaType === "movie" ? "movie" : "tv";
-  var params = [
-    "tmdbId=" + encodeURIComponent(String(tmdbId)),
-    "type=" + encodeURIComponent(type),
-    "qualities=" + encodeURIComponent(DEFAULT_QUALITIES)
-  ];
-  if (type === "tv" && season != null) params.push("season=" + encodeURIComponent(String(season)));
-  if (type === "tv" && episode != null) params.push("episode=" + encodeURIComponent(String(episode)));
+  var addonUrl = getAddonUrl();
+  var isTv = mediaType === "tv" || mediaType === "series";
+  var type = isTv ? "series" : "movie";
+  var itemId = isTv
+    ? "tmdb:" + tmdbId + ":" + (season || 1) + ":" + (episode || 1)
+    : "tmdb:" + tmdbId;
+  var url = addonUrl + "/stream/" + type + "/" + encodeURIComponent(itemId) + ".json";
 
-  var endpoint = API_BASE + "/api/addon/streams?" + params.join("&");
-  return fetch(endpoint, { headers: { "Accept": "application/json" } })
+  console.log("[Mkvdrama] Fetching " + url);
+  return fetch(url, { headers: { Accept: "application/json" } })
     .then(function (response) {
-      if (!response.ok) throw new Error("MkvDrama API returned HTTP " + response.status);
+      if (!response.ok) throw new Error("HTTP " + response.status);
       return response.json();
     })
     .then(function (data) {
-      var rows = Array.isArray(data.streams) ? data.streams : [];
-      var seen = {};
-      return rows.filter(function (item) {
-        if (!item || !isHttpUrl(item.url) || isKnownShortener(item.url)) return false;
-        if (seen[item.url]) return false;
-        seen[item.url] = true;
-        return true;
-      }).map(function (item) {
-        var parts = [item.quality, item.filename, item.host || item.container || item.block]
-          .filter(Boolean);
-        return {
-          name: PROVIDER_NAME,
-          title: parts.join(" | ") || "MkvDrama stream",
-          url: item.url,
-          quality: item.quality || "Unknown",
-          headers: { "Referer": "https://mkvdrama.net/" }
-        };
-      });
+      var streams = (data && data.streams) || [];
+      console.log("[Mkvdrama] Found " + streams.length + " streams");
+      return streams
+        .filter(function (s) { return s && s.url; })
+        .map(mapStream);
     })
     .catch(function (error) {
-      console.error("[MkvDrama] Provider error:", error && error.message ? error.message : String(error));
+      console.error("[Mkvdrama] Error: " + error.message);
       return [];
     });
 }
 
-module.exports = { getStreams: getStreams };
+function onSettings() {
+  return Promise.resolve([
+    { type: "header", label: "Mkvdrama addon" },
+    {
+      type: "info",
+      label: "This plugin calls your hosted Mkvdrama addon. It does not scrape mkvdrama.net on your phone."
+    },
+    {
+      type: "text",
+      key: "addonUrl",
+      label: "Addon URL",
+      placeholder: DEFAULT_ADDON_URL,
+      description: "Public URL of your deployed addon, e.g. https://mkvdrama-addon.fly.dev — no trailing slash, no /manifest.json"
+    }
+  ]);
+}
+
+module.exports = { getStreams: getStreams, onSettings: onSettings };
