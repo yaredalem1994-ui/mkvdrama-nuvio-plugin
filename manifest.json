@@ -1,0 +1,16 @@
+[
+  {
+    "id": "mkvdrama",
+    "name": "CVN-MkvDrama",
+    "description": "MkvDrama streams with TMDB matching and season/episode-aware selection.",
+    "version": "0.2.0",
+    "author": "MkvDrama Community",
+    "supportedTypes": ["movie", "tv"],
+    "filename": "providers/mkvdrama.js",
+    "enabled": true,
+    "contentLanguage": ["en", "ko", "zh", "ja", "th"],
+    "formats": ["mkv", "mp4", "webm"],
+    "limited": true,
+    "supportsExternalPlayer": true
+  }
+]
