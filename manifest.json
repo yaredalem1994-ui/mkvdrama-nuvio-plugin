@@ -1,15 +1,21 @@
 
 {
-  "id": "mkvdrama",
-  "name": "CVN-MkvDrama",
-  "description": "MkvDrama streams with TMDB matching and episode-aware selection.",
+  "name": "MkvDrama",
   "version": "0.2.1",
-  "author": "Yared",
-  "supportedTypes": ["movie", "tv"],
-  "filename": "providers/mkvdrama.js",
-  "enabled": true,
-  "contentLanguage": ["en", "ko", "zh", "ja", "th"],
-  "formats": ["mkv", "mp4", "webm"],
-  "limited": true,
-  "supportsExternalPlayer": true
+  "scrapers": [
+    {
+      "id": "mkvdrama",
+      "name": "CVN-MkvDrama",
+      "description": "MkvDrama streaming provider with TMDB matching and episode selection.",
+      "version": "0.2.1",
+      "author": "Yared",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "providers/mkvdrama.js",
+      "enabled": true,
+      "formats": ["mp4", "mkv", "webm", "m3u8"],
+      "contentLanguage": ["en", "ko", "zh", "ja", "th"],
+      "limited": true,
+      "disabledPlatforms": []
+    }
+  ]
 }
